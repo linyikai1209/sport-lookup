@@ -87,6 +87,10 @@
       box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
     }
 
+    #searchInput::-webkit-search-cancel-button {
+      display: none;
+    }
+
     #searchInput::placeholder {
       color: #94a3b8;
     }
@@ -253,6 +257,37 @@
       font-weight: 600;
     }
 
+    .team-line {
+      margin-top: 8px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .team-tag {
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+
+    .team-tag.reserve {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    .roster-drawer.always {
+      display: flex;
+    }
+
+    .team-block + .team-block {
+      margin-top: 8px;
+    }
+
     .match-list {
       display: flex;
       flex-direction: column;
@@ -337,7 +372,7 @@
   <div class="container">
     <header>
       <h1>競賽項目查詢</h1>
-      <p class="subtitle">輸入學號或姓名，即時顯示參賽項目</p>
+      <p class="subtitle">輸入學號或姓名，即時顯示參賽項目與隊友</p>
     </header>
 
     <div class="search-wrap">
@@ -360,23 +395,25 @@
     <main id="resultArea"></main>
   </div>
 
-  <script src="data.js?v=202612130251"></script>
+  <script src="data.js?v=202612162100"></script>
   <script>
     (function () {
       const events = window.ROSTER_DATA || [];
 
-      // Build student index: id -> { id, name, events: [{ name, participants }] }
+      // Build student index: id -> { id, name, events: [{ ev, team }] }
       const studentMap = new Map();
       let totalEntries = 0;
 
       for (const ev of events) {
-        totalEntries += ev.participants.length;
-        for (const p of ev.participants) {
-          const id = p.id.toUpperCase();
-          if (!studentMap.has(id)) {
-            studentMap.set(id, { id, name: p.name, events: [] });
+        for (const team of ev.teams) {
+          totalEntries += team.members.length;
+          for (const p of team.members) {
+            const id = p.id.toUpperCase();
+            if (!studentMap.has(id)) {
+              studentMap.set(id, { id, name: p.name, events: [] });
+            }
+            studentMap.get(id).events.push({ ev, team });
           }
-          studentMap.get(id).events.push(ev);
         }
       }
 
@@ -397,23 +434,18 @@
       }
 
       function renderStudentCard(student) {
-        const eventItemsHtml = student.events.map((ev, idx) => {
-          const membersHtml = ev.participants.map(m => {
-            const isSelf = m.id.toUpperCase() === student.id;
-            return `<button type="button" class="member-chip ${isSelf ? 'is-self' : ''}" data-pick-id="${escapeHtml(m.id)}">${escapeHtml(m.id)} ${escapeHtml(m.name)}</button>`;
-          }).join('');
-
+        const chip = (m, cls = '') => `<button type="button" class="member-chip ${cls}" data-pick-id="${escapeHtml(m.id)}">${escapeHtml(m.id)} ${escapeHtml(m.name)}</button>`;
+        const eventItemsHtml = student.events.map(({ ev, team }) => {
+          const others = team.members.filter(m => m.id.toUpperCase() !== student.id);
+          const label = ev.solo ? '同項目同學' : '隊友';
+          const tag = team.name ? `<span class="team-tag ${team.reserve ? 'reserve' : ''}">${escapeHtml(team.name)}</span>` : '';
           return `
             <div class="event-item">
               <div class="event-row">
-                <span class="event-title">${escapeHtml(ev.name)}</span>
-                <button type="button" class="roster-toggle" data-toggle-idx="${idx}">
-                  名單 (${ev.participants.length}人) ▾
-                </button>
+                <span class="event-title">${escapeHtml(ev.name)}${tag}</span>
               </div>
-              <div class="roster-drawer" id="drawer-${idx}">
-                ${membersHtml}
-              </div>
+              <div class="team-line">${others.length ? `${label}（${others.length} 人）` : (ev.solo ? '本項目只有你一人報名' : '無其他隊友')}</div>
+              ${others.length ? `<div class="roster-drawer always">${others.map(m => chip(m)).join('')}</div>` : ''}
             </div>
           `;
         }).join('');
@@ -436,20 +468,24 @@
 
       function renderBrowseAll() {
         const itemsHtml = events.map((ev, idx) => {
-          const membersHtml = ev.participants.map(m =>
-            `<button type="button" class="member-chip" data-pick-id="${escapeHtml(m.id)}">${escapeHtml(m.id)} ${escapeHtml(m.name)}</button>`
-          ).join('');
+          const count = ev.teams.reduce((n, t) => n + t.members.length, 0);
+          const teamsHtml = ev.teams.map(t => `
+            <div class="team-block">
+              ${t.name ? `<span class="team-tag ${t.reserve ? 'reserve' : ''}" style="margin-left:0">${escapeHtml(t.name)}</span> ` : ''}
+              ${t.members.map(m => `<button type="button" class="member-chip" data-pick-id="${escapeHtml(m.id)}">${escapeHtml(m.id)} ${escapeHtml(m.name)}</button>`).join(' ')}
+            </div>
+          `).join('');
 
           return `
             <div class="event-item" style="background: var(--surface);">
               <div class="event-row">
                 <span class="event-title">${escapeHtml(ev.name)}</span>
                 <button type="button" class="roster-toggle" data-toggle-idx="all-${idx}">
-                  ${ev.participants.length} 人 ▾
+                  ${count} 人 ▾
                 </button>
               </div>
-              <div class="roster-drawer" id="drawer-all-${idx}">
-                ${membersHtml}
+              <div class="roster-drawer" id="drawer-all-${idx}" style="flex-direction:column">
+                ${teamsHtml}
               </div>
             </div>
           `;
